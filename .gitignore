@@ -1,0 +1,15 @@
+# Dependencias
+node_modules/
+
+# Sesiones de WhatsApp (¡CRÍTICO NO SUBIR!)
+auth_info_baileys/
+auth_info_whatsapp/
+
+# Archivos de entorno y logs
+.env
+*.log
+npm-debug.log*
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db

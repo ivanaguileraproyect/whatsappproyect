@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhatsApp Bot Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>🤖 WhatsApp Bot Dashboard</h1>
+            <div class="header-actions">
+                <div id="status-badge" class="badge status-disconnected">Desconectado</div>
+                <button id="login-whatsapp-btn" class="action-btn"
+                    style="background-color: var(--primary); color: var(--dark);">🚀 Iniciar WhatsApp</button>
+                <button id="logout-btn" class="logout-btn" style="display: none;">🚪 WhatsApp</button>
+                <a href="/logout-dashboard" class="logout-btn"
+                    style="background-color: #64748b; text-decoration: none;">🚪 Salir</a>
+            </div>
+        </header>
+
+        <main>
+            <div class="grid-layout">
+                <section id="qr-section" class="card">
+                    <h2>Escaneo de QR</h2>
+                    <div id="qr-container">
+                        <div id="qr-placeholder">Esperando al bot...</div>
+                        <img id="qr-image" src="" alt="QR Code" style="display: none;">
+                    </div>
+                    <p class="hint">Escanea este código con tu WhatsApp para vincular el bot.</p>
+                </section>
+
+                <section id="info-section" class="card">
+                    <h2>Información del Bot</h2>
+                    <div class="info-grid">
+                        <div class="info-item">
+                            <span class="label">Estado:</span>
+                            <span id="status-text">Iniciando...</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">Sesión:</span>
+                            <span id="session-text">No iniciada</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">Mensajes recibidos:</span>
+                            <span id="msg-count">0</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="label">Respuestas enviadas:</span>
+                            <span id="response-count">0</span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <section id="upload-section" class="card">
+                <h2>📂 Cargar Respuestas (TXT)</h2>
+                <p>Sube un archivo .txt con el formato: <code>palabras, clave | respuesta</code></p>
+                <div class="upload-controls">
+                    <input type="file" id="responses-file" accept=".txt">
+                    <button id="upload-btn" class="action-btn">Subir Archivo</button>
+                </div>
+                <div id="upload-status" class="status-msg"></div>
+            </section>
+
+            <section id="messages-section" class="card">
+                <h2>📨 Historial de Mensajes</h2>
+                <div id="messages-container">
+                    <div class="empty-state">
+                        <p>No hay mensajes aún. Esperando actividad...</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const qrImage = document.getElementById('qr-image');
+        const qrPlaceholder = document.getElementById('qr-placeholder');
+        const statusBadge = document.getElementById('status-badge');
+        const statusText = document.getElementById('status-text');
+        const sessionText = document.getElementById('session-text');
+        const messagesContainer = document.getElementById('messages-container');
+        const msgCount = document.getElementById('msg-count');
+        const responseCount = document.getElementById('response-count');
+        const logoutBtn = document.getElementById('logout-btn');
+        const loginWhatsappBtn = document.getElementById('login-whatsapp-btn');
+
+        // Upload elements
+        const uploadBtn = document.getElementById('upload-btn');
+        const fileInput = document.getElementById('responses-file');
+        const uploadStatus = document.getElementById('upload-status');
+
+        let messageCounter = 0;
+        let responseCounter = 0;
+
+        // Logout button handler
+        logoutBtn.addEventListener('click', () => {
+            if (confirm('¿Estás seguro de que quieres cerrar sesión? Tendrás que escanear el QR de nuevo.')) {
+                socket.emit('logout');
+            }
+        });
+
+        // WhatsApp Login handler
+        loginWhatsappBtn.addEventListener('click', () => {
+            socket.emit('start_whatsapp');
+            loginWhatsappBtn.disabled = true;
+            loginWhatsappBtn.innerText = '⏳ Iniciando...';
+        });
+
+        // Upload handler
+        uploadBtn.addEventListener('click', () => {
+            const file = fileInput.files[0];
+            if (!file) {
+                uploadStatus.innerText = '❌ Por favor selecciona un archivo primero.';
+                uploadStatus.className = 'status-msg error';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const content = e.target.result;
+                socket.emit('update_responses', content);
+                uploadStatus.innerText = '⏳ Procesando...';
+                uploadStatus.className = 'status-msg';
+            };
+            reader.readAsText(file);
+        });
+
+        socket.on('responses_updated', (data) => {
+            if (data.success) {
+                uploadStatus.innerText = `✅ ${data.message} (${data.count} respuestas cargadas)`;
+                uploadStatus.className = 'status-msg success';
+                fileInput.value = ''; // Reset input
+            } else {
+                uploadStatus.innerText = `❌ Error: ${data.message}`;
+                uploadStatus.className = 'status-msg error';
+            }
+        });
+
+        socket.on('connecting', (msg) => {
+            qrImage.style.display = 'none';
+            qrPlaceholder.style.display = 'block';
+            qrPlaceholder.innerText = msg || '⌛ Iniciando proceso...';
+            statusText.innerText = msg || 'Conectando con WhatsApp...';
+            loginWhatsappBtn.disabled = true;
+            loginWhatsappBtn.innerText = '⏳ Iniciando...';
+        });
+
+        socket.on('qr', (url) => {
+            qrImage.src = url;
+            qrImage.style.display = 'block';
+            qrPlaceholder.style.display = 'none';
+            statusText.innerText = 'Código QR listo';
+
+            loginWhatsappBtn.style.display = 'none';
+            logoutBtn.style.display = 'block';
+            logoutBtn.innerText = '🚪 Cancelar / Cerrar';
+        });
+
+        socket.on('ready', () => {
+            qrImage.style.display = 'none';
+            qrPlaceholder.innerText = '✅ Bot Conectado';
+            qrPlaceholder.style.display = 'block';
+            statusBadge.innerText = 'Conectado';
+            statusBadge.className = 'badge status-connected';
+            statusText.innerText = 'Funcionando correctamente';
+            sessionText.innerText = 'Activa';
+
+            loginWhatsappBtn.style.display = 'none';
+            logoutBtn.style.display = 'block';
+            logoutBtn.innerText = '🚪 WhatsApp';
+        });
+
+        socket.on('authenticated', () => {
+            statusText.innerText = 'Autenticado, sincronizando...';
+        });
+
+        socket.on('error', (msg) => {
+            alert(msg);
+            loginWhatsappBtn.disabled = false;
+            loginWhatsappBtn.innerText = '🚀 Iniciar WhatsApp';
+            qrPlaceholder.innerText = '❌ Error al conectar';
+        });
+
+        socket.on('logout_success', () => {
+            alert('Sesión cerrada.');
+            loginWhatsappBtn.style.display = 'block';
+            loginWhatsappBtn.disabled = false;
+            loginWhatsappBtn.innerText = '🚀 Iniciar WhatsApp';
+            logoutBtn.style.display = 'none';
+            qrImage.style.display = 'none';
+            qrPlaceholder.style.display = 'block';
+            qrPlaceholder.innerText = 'Esperando al bot...';
+            statusBadge.innerText = 'Desconectado';
+            statusBadge.className = 'badge status-disconnected';
+            statusText.innerText = 'Sesión cerrada';
+            sessionText.innerText = 'No iniciada';
+        });
+
+        socket.on('disconnected', (msg) => {
+            loginWhatsappBtn.style.display = 'block';
+            loginWhatsappBtn.disabled = false;
+            loginWhatsappBtn.innerText = '🚀 Iniciar WhatsApp';
+            logoutBtn.style.display = 'none';
+            qrImage.style.display = 'none';
+            qrPlaceholder.style.display = 'block';
+            qrPlaceholder.innerText = msg || '⚠️ Desconectado';
+            statusBadge.innerText = 'Desconectado';
+            statusBadge.className = 'badge status-disconnected';
+        });
+
+        socket.on('message_received', (data) => {
+            messageCounter++;
+            msgCount.innerText = messageCounter;
+            addMessage(data, 'received');
+        });
+
+        socket.on('message_sent', (data) => {
+            responseCounter++;
+            responseCount.innerText = responseCounter;
+            addMessage(data, 'sent');
+        });
+
+        function addMessage(data, type) {
+            // Remove empty state if exists
+            const emptyState = messagesContainer.querySelector('.empty-state');
+            if (emptyState) {
+                emptyState.remove();
+            }
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message-item ${type}`;
+
+            const time = new Date(data.timestamp).toLocaleTimeString('es-AR', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+
+            if (type === 'received') {
+                messageDiv.innerHTML = `
+                    <div class="message-header">
+                        <span class="message-icon">📩</span>
+                        <span class="message-from">${data.from}</span>
+                        <span class="message-time">${time}</span>
+                    </div>
+                    <div class="message-content">${data.message}</div>
+                `;
+            } else {
+                messageDiv.innerHTML = `
+                    <div class="message-header">
+                        <span class="message-icon">🤖</span>
+                        <span class="message-from">Bot</span>
+                        <span class="message-time">${time}</span>
+                    </div>
+                    <div class="message-content">${data.message}</div>
+                `;
+            }
+
+            messagesContainer.insertBefore(messageDiv, messagesContainer.firstChild);
+
+            // Keep only last 20 messages
+            while (messagesContainer.children.length > 20) {
+                messagesContainer.removeChild(messagesContainer.lastChild);
+            }
+        }
+    </script>
+</body>
+
+</html>
